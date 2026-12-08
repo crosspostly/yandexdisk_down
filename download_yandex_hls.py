@@ -424,6 +424,23 @@ async def main():
     log(f"Свободно на диске: {free_space_gb(BASE):.1f} ГБ")
 
     results = []
+    results_lock = asyncio.Lock()
+    PARALLEL = 3
+    sem = asyncio.Semaphore(PARALLEL)
+
+    async def process_one(item, idx):
+        async with sem:
+            try:
+                res = await process_item(context, item, idx, len(items))
+            except Exception as e:
+                res = {"name": f"{item['folder']}_{item['name']}", "status": "failed", "error": str(e)[:200]}
+                log(f"  ОШИБКА: {e}")
+            async with results_lock:
+                results.append(res)
+                with open(MANIFEST, "a", encoding="utf-8") as mf:
+                    mf.write(json.dumps(res, ensure_ascii=False) + "\n")
+            return res
+
     async with async_playwright() as p:
         browser = await p.chromium.launch(
             headless=True,
@@ -440,16 +457,11 @@ async def main():
         )
         await context.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
 
-        for idx, item in enumerate(items, 1):
-            try:
-                res = await process_item(context, item, idx, len(items))
-            except Exception as e:
-                res = {"name": f"{item['folder']}_{item['name']}", "status": "failed", "error": str(e)[:200]}
-                log(f"  ОШИБКА: {e}")
-            results.append(res)
-            with open(MANIFEST, "a", encoding="utf-8") as mf:
-                mf.write(json.dumps(res, ensure_ascii=False) + "\n")
-            await asyncio.sleep(2)
+        tasks = [
+            process_one(item, idx)
+            for idx, item in enumerate(items, 1)
+        ]
+        await asyncio.gather(*tasks)
 
         await browser.close()
 
