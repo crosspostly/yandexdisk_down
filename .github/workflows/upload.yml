@@ -1,0 +1,118 @@
+name: Upload videos to file exchange
+
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: 'Какой день выгружать: 1, 2 или all (по умолчанию all)'
+        required: false
+        default: 'all'
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Установить zip и curl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip curl
+
+      - name: Проверить наличие скачанных видео
+        id: check
+        run: |
+          DAY1_COUNT=$(ls videos_out/1_день_*.mp4 2>/dev/null | wc -l)
+          DAY2_COUNT=$(ls videos_out/2_день_*.mp4 2>/dev/null | wc -l)
+          echo "day1_count=$DAY1_COUNT" >> $GITHUB_OUTPUT
+          echo "day2_count=$DAY2_COUNT" >> $GITHUB_OUTPUT
+          echo "Видео дня 1: $DAY1_COUNT файлов"
+          echo "Видео дня 2: $DAY2_COUNT файлов"
+          if [ "$DAY1_COUNT" -eq 0 ] && [ "$DAY2_COUNT" -eq 0 ]; then
+            echo "НЕТ_ВИДЕО=1" >> $GITHUB_OUTPUT
+          else
+            echo "НЕТ_ВИДЕО=0" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Архивировать по дням
+        if: steps.check.outputs.НЕТ_ВИДЕО == '0'
+        run: |
+          mkdir -p archives
+          SELECTED_DAY="${{ github.event.inputs.day }}"
+          if [ "$SELECTED_DAY" = "all" ] || [ "$SELECTED_DAY" = "1" ]; then
+            if [ "${{ steps.check.outputs.day1_count }}" -gt 0 ]; then
+              zip -r archives/day1.zip videos_out/1_день_*.mp4
+              echo "День 1 архив: $(du -h archives/day1.zip | cut -f1)"
+            fi
+          fi
+          if [ "$SELECTED_DAY" = "all" ] || [ "$SELECTED_DAY" = "2" ]; then
+            if [ "${{ steps.check.outputs.day2_count }}" -gt 0 ]; then
+              zip -r archives/day2.zip videos_out/2_день_*.mp4
+              echo "День 2 архив: $(du -h archives/day2.zip | cut -f1)"
+            fi
+          fi
+
+      - name: Выложить на gofile.io (бесплатный обменник)
+        if: steps.check.outputs.НЕТ_ВИДЕО == '0'
+        run: |
+          SELECTED_DAY="${{ github.event.inputs.day }}"
+          for f in archives/day1.zip archives/day2.zip; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            # день 1 или день 2 по имени файла
+            if [ "$name" = "day1.zip" ] && [ "$SELECTED_DAY" != "all" ] && [ "$SELECTED_DAY" != "1" ]; then continue; fi
+            if [ "$name" = "day2.zip" ] && [ "$SELECTED_DAY" != "all" ] && [ "$SELECTED_DAY" != "2" ]; then continue; fi
+            echo "=== Загрузка $f на gofile.io ==="
+            # 1. получить сервер
+            SERVER_RESP=$(curl -s --max-time 30 https://api.gofile.io/getServer)
+            SERVER=$(echo "$SERVER_RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['data']['server'])") 2>/dev/null || echo ""
+            if [ -z "$SERVER" ]; then
+              echo "gofile.io getServer не удался: $SERVER_RESP"
+              continue
+            fi
+            UPLOAD_URL="https://${SERVER}/uploadFile"
+            # 2. загрузить
+            UPLOAD_RESP=$(curl -s --max-time 600 -F "file=@$f" "$UPLOAD_URL")
+            echo "$UPLOAD_RESP" | python3 -c "
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    if d.get('status') == 'ok':
+        print('gofile.io ссылка: ' + d['data'].get('downloadPage', ''))
+        print('gofile.io прямая: ' + d['data'].get('directLink', ''))
+    else:
+        print('gofile.io ошибка: ' + str(d))
+except Exception as e:
+    print('gofile.io не-JSON ответ: ' + str(sys.stdin.read()[:300]))
+" 2>&1 || echo "gofile.io загрузка не удалась для $f"
+          done
+
+      - name: Выложить на GitHub Releases (основной канал)
+        if: steps.check.outputs.НЕТ_ВИДЕО == '0'
+        run: |
+          SELECTED_DAY="${{ github.event.inputs.day }}"
+          if ! gh release view videos --json tagName >/dev/null 2>&1; then
+            gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2)"
+          fi
+          for f in archives/day1.zip archives/day2.zip; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            if [ "$name" = "day1.zip" ] && [ "$SELECTED_DAY" != "all" ] && [ "$SELECTED_DAY" != "1" ]; then continue; fi
+            if [ "$name" = "day2.zip" ] && [ "$SELECTED_DAY" != "all" ] && [ "$SELECTED_DAY" != "2" ]; then continue; fi
+            gh release delete-asset videos "$name" --yes 2>/dev/null || true
+            gh release upload videos "$f"
+          done
+
+      - name: Итоговые ссылки
+        if: steps.check.outputs.НЕТ_ВИДЕО == '0'
+        run: |
+          echo ""
+          echo "=== ГОТОВЫЕ ССЫЛКИ ==="
+          echo "GitHub Releases (основной):"
+          echo "  День 1: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day1.zip"
+          echo "  День 2: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day2.zip"
+          echo "  Релиз: https://github.com/crosspostly/yandexdisk_down/releases/tag/videos"
+          echo ""
+          echo "gofile.io (дубль) — ссылки будут в логах шага выше."
+          echo ""
+          echo "Артефакты Actions (7 дней): videos, archives"

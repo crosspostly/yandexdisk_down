@@ -162,6 +162,72 @@ def cloud_upload(local_path: Path, remote_name: str):
             return False
 
 
+def gofile_upload(local_path: Path):
+    """Загрузка файла на gofile.io (бесплатный файлообменник).
+    Сначала получаем сервер через getServer, потом загружаем на него."""
+    # 1. Получаем сервер загрузки
+    try:
+        req = urllib.request.Request("https://api.gofile.io/getServer", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode())
+    except Exception as e:
+        log(f"  gofile.io getServer ошибка: {e}")
+        return False
+
+    if data.get("status") != "ok":
+        log(f"  gofile.io getServer вернул ошибку: {data}")
+        return False
+
+    server = data["data"]["server"]
+    upload_url = f"https://{server}/uploadFile"
+
+    # 2. Загружаем файл на полученный сервер
+    try:
+        boundary = "----WebKitFormBoundary" + "".join(
+            chr(c) for c in range(ord('A'), ord('Z') + 1)
+        )[:16]
+        body = b""
+        field_name = "file"
+        file_name = local_path.name
+        content_type = "application/octet-stream"
+        body += f"--{boundary}\r\n".encode()
+        body += f'Content-Disposition: form-data; name="{field_name}"; filename="{file_name}"\r\n'.encode()
+        body += f"Content-Type: {content_type}\r\n\r\n".encode()
+        with open(local_path, "rb") as f:
+            body += f.read()
+        body += b"\r\n"
+        body += f"--{boundary}--\r\n".encode()
+
+        req2 = urllib.request.Request(
+            upload_url,
+            data=body,
+            method="POST",
+            headers={
+                "User-Agent": UA,
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Content-Length": str(len(body)),
+            },
+        )
+        with urllib.request.urlopen(req2, timeout=600) as r2:
+            resp_text = r2.read().decode("utf-8", "replace")
+            try:
+                resp = json.loads(resp_text)
+            except Exception:
+                log(f"  gofile.io вернул не-JSON: {resp_text[:200]}")
+                return False
+            if resp.get("status") == "ok":
+                dl_page = resp["data"].get("downloadPage", "")
+                direct = resp["data"].get("directLink", "")
+                log(f"  gofile.io загружено: {dl_page} (прямая: {direct})")
+                return True
+            else:
+                log(f"  gofile.io ошибка загрузки: {resp}")
+                return False
+    except Exception as e:
+        log(f"  gofile.io загрузка ошибка: {e}")
+        return False
+
+
 async def get_hls_session(context, item):
     """Открывает видео, дожидается плеера, возвращает URL master-плейлиста."""
     page = await context.new_page()
@@ -328,6 +394,7 @@ async def process_item(context, item, idx, total):
         shutil.rmtree(seg_dir, ignore_errors=True)
         result = {"name": out_name, "status": "ok", "mb": round(size_mb, 1), "dur": round(total_dur, 1)}
         cloud_upload(out_path, out_name)
+        gofile_upload(out_path)  # дубль на бесплатный обменник gofile.io
         return result
     else:
         return {"name": out_name, "status": "failed", "error": "ffmpeg remux"}
