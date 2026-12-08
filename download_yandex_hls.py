@@ -334,11 +334,16 @@ async def process_item(context, item, idx, total):
 
 
 async def main():
-    only = sys.argv[1] if len(sys.argv) > 1 else None  # можно передать имя файла для точечного запуска
+    only = sys.argv[1] if len(sys.argv) > 1 else None  # формат: папка/имя, например "2 день/08.mp4"
 
     items = list_all_videos()
     if only:
-        items = [it for it in items if it["name"] == only or it["name"].startswith(only)]
+        if "/" in only:
+            target_folder, target_name = only.split("/", 1)
+            items = [it for it in items
+                     if it["folder"] == target_folder and it["name"] == target_name]
+        else:
+            items = [it for it in items if it["name"] == only or it["name"].startswith(only)]
     log(f"Видео к обработке: {len(items)}")
     log(f"Свободно на диске: {free_space_gb(BASE):.1f} ГБ")
 

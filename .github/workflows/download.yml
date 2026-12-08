@@ -2,6 +2,11 @@ name: Download Yandex Disk videos
 
 on:
   workflow_dispatch:
+    inputs:
+      video:
+        description: 'Целевое видео в формате папка/имя, например "2 день/08.mp4". Пусто — все видео.'
+        required: false
+        default: ''
 
 jobs:
   download:
@@ -29,7 +34,17 @@ jobs:
           FFMPEG_PATH: /usr/bin/ffmpeg
           UPLOAD_TO_CLOUD: ${{ secrets.UPLOAD_TO_CLOUD != '' && '1' || '0' }}
           YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
-        run: python download_yandex_hls.py
+        run: python download_yandex_hls.py "${{ github.event.inputs.video }}"
+
+      - name: Загрузить на бесплатный обменник (transfer.sh, без токена)
+        if: always()
+        run: |
+          for f in videos_out/*.mp4; do
+            [ -f "$f" ] || continue
+            echo "=== Загрузка $f ==="
+            curl --upload-file "$f" https://transfer.sh/$(basename "$f")
+            echo
+          done
 
       - name: Upload downloaded videos as artifacts
         if: always()
