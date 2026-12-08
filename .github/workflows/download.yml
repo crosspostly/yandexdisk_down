@@ -27,6 +27,18 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Кэш pip пакетов
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+
+      - name: Кэш Playwright браузеров
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium
+
       - name: Install system dependencies (ffmpeg + Playwright browser deps)
         run: |
           sudo apt-get update
@@ -51,6 +63,8 @@ jobs:
 
       - name: Архивировать по дням и выложить на GitHub Releases (бесплатный обменник)
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p archives
           # День 1
