@@ -11,6 +11,10 @@ on:
         description: 'Максимальное количество видео для скачивания. Пусто — все.'
         required: false
         default: ''
+      start:
+        description: 'С какого индекса начинать (0 = первое видео). Пусто — с начала.'
+        required: false
+        default: ''
 
 jobs:
   download:
@@ -39,11 +43,11 @@ jobs:
           UPLOAD_TO_CLOUD: ${{ secrets.UPLOAD_TO_CLOUD != '' && '1' || '0' }}
           YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
         run: |
-          if [ -n "${{ github.event.inputs.count }}" ]; then
-            python download_yandex_hls.py "${{ github.event.inputs.video }}" "${{ github.event.inputs.count }}"
-          else
-            python download_yandex_hls.py "${{ github.event.inputs.video }}"
-          fi
+          ARGS=""
+          [ -n "${{ github.event.inputs.video }}" ] && ARGS="$ARGS '${{ github.event.inputs.video }}'"
+          [ -n "${{ github.event.inputs.count }}" ] && ARGS="$ARGS '${{ github.event.inputs.count }}'"
+          [ -n "${{ github.event.inputs.start }}" ] && ARGS="$ARGS '${{ github.event.inputs.start }}'"
+          python download_yandex_hls.py $ARGS
 
       - name: Архивировать по дням и выложить на GitHub Releases (бесплатный обменник)
         if: always()

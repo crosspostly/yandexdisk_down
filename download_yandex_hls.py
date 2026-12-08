@@ -406,6 +406,7 @@ async def process_item(context, item, idx, total):
 async def main():
     only = sys.argv[1] if len(sys.argv) > 1 else None  # формат: папка/имя, например "2 день/08.mp4"
     count = int(sys.argv[2]) if len(sys.argv) > 2 else None  # максимум видео для скачивания
+    start = int(sys.argv[3]) if len(sys.argv) > 3 else 0  # с какого индекса начинать (в списке всех видео)
 
     items = list_all_videos()
     if only:
@@ -415,9 +416,11 @@ async def main():
                      if it["folder"] == target_folder and it["name"] == target_name]
         else:
             items = [it for it in items if it["name"] == only or it["name"].startswith(only)]
+    if start > 0:
+        items = items[start:]
     if count is not None:
         items = items[:count]
-    log(f"Видео к обработке: {len(items)}")
+    log(f"Видео к обработке: {len(items)} (начиная с индекса {start})")
     log(f"Свободно на диске: {free_space_gb(BASE):.1f} ГБ")
 
     results = []
