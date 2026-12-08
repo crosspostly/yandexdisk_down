@@ -356,7 +356,7 @@ async def process_item(context, item, idx, total):
     def seg_path_for(i):
         return seg_dir / f"{i:05d}.ts"
 
-    # параллельная загрузка сегментов (6 потоков), с возобновлением
+    # параллельная загрузка сегментов (25 потоков), батчи по 100, с возобновлением
     todo = [(i, u) for i, u in enumerate(seg_urls)
             if not seg_path_for(i).exists() or seg_path_for(i).stat().st_size == 0]
     log(f"  HLS: {len(seg_urls)} сегментов ({len(todo)} к загрузке), длительность {total_dur:.1f}с")
@@ -369,14 +369,17 @@ async def process_item(context, item, idx, total):
         download_segment(surl, seg_path_for(i))
         return i
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        for i in pool.map(work, todo):
-            done_count += 1
-            if done_count % 20 == 0 or done_count == len(todo):
-                done_size = sum(seg_path_for(k).stat().st_size for k in range(len(seg_urls))
-                                if seg_path_for(k).exists()) / 1024 / 1024
-                rate = done_count / max(1e-6, time.monotonic() - t0)
-                log(f"    {done_count}/{len(todo)} сегментов ({done_size:.0f} MB, {rate:.1f} сегм/с)")
+    BATCH = 100
+    for batch_start in range(0, len(todo), BATCH):
+        batch = todo[batch_start:batch_start + BATCH]
+        with ThreadPoolExecutor(max_workers=25) as pool:
+            for i in pool.map(work, batch):
+                done_count += 1
+                if done_count % 20 == 0 or done_count == len(todo):
+                    done_size = sum(seg_path_for(k).stat().st_size for k in range(len(seg_urls))
+                                    if seg_path_for(k).exists()) / 1024 / 1024
+                    rate = done_count / max(1e-6, time.monotonic() - t0)
+                    log(f"    {done_count}/{len(todo)} сегментов ({done_size:.0f} MB, {rate:.1f} сегм/с)")
 
     ts_parts = [seg_path_for(i) for i in range(len(seg_urls))]
     missing = [p for p in ts_parts if not p.exists() or p.stat().st_size == 0]
@@ -402,6 +405,7 @@ async def process_item(context, item, idx, total):
 
 async def main():
     only = sys.argv[1] if len(sys.argv) > 1 else None  # формат: папка/имя, например "2 день/08.mp4"
+    count = int(sys.argv[2]) if len(sys.argv) > 2 else None  # максимум видео для скачивания
 
     items = list_all_videos()
     if only:
@@ -411,6 +415,8 @@ async def main():
                      if it["folder"] == target_folder and it["name"] == target_name]
         else:
             items = [it for it in items if it["name"] == only or it["name"].startswith(only)]
+    if count is not None:
+        items = items[:count]
     log(f"Видео к обработке: {len(items)}")
     log(f"Свободно на диске: {free_space_gb(BASE):.1f} ГБ")
 

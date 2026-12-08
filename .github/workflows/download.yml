@@ -7,6 +7,10 @@ on:
         description: 'Целевое видео в формате папка/имя, например "2 день/08.mp4". Пусто — все видео обоих дней.'
         required: false
         default: ''
+      count:
+        description: 'Максимальное количество видео для скачивания. Пусто — все.'
+        required: false
+        default: ''
 
 jobs:
   download:
@@ -34,7 +38,12 @@ jobs:
           FFMPEG_PATH: /usr/bin/ffmpeg
           UPLOAD_TO_CLOUD: ${{ secrets.UPLOAD_TO_CLOUD != '' && '1' || '0' }}
           YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
-        run: python download_yandex_hls.py "${{ github.event.inputs.video }}"
+        run: |
+          if [ -n "${{ github.event.inputs.count }}" ]; then
+            python download_yandex_hls.py "${{ github.event.inputs.video }}" "${{ github.event.inputs.count }}"
+          else
+            python download_yandex_hls.py "${{ github.event.inputs.video }}"
+          fi
 
       - name: Архивировать по дням и выложить на GitHub Releases (бесплатный обменник)
         if: always()
