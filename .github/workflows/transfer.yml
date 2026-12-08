@@ -53,13 +53,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
+          # Создаём Release если нет
           if ! gh release view videos --json tagName >/dev/null 2>&1; then
             gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2)"
           fi
+          # Удаляем ВСЕ существующие ассеты из Release
+          ASSET_IDS=$(gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(str(a['id']) for a in d.get('assets',[])))" 2>/dev/null || echo "")
+          if [ -n "$ASSET_IDS" ]; then
+            echo "$ASSET_IDS" | while read asset_id; do
+              [ -n "$asset_id" ] && gh release delete-asset videos "$asset_id" --yes 2>/dev/null || true
+            done
+          fi
+          # Заливаем новые архивы
           for f in archives/day1.zip archives/day2.zip; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
-            gh release delete-asset videos "$name" --yes 2>/dev/null || true
+            echo "Заливаю $name..."
             gh release upload videos "$f"
           done
 
