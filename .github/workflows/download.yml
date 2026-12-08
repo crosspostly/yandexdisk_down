@@ -36,28 +36,49 @@ jobs:
           YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
         run: python download_yandex_hls.py "${{ github.event.inputs.video }}"
 
-      - name: Архивировать по дням и выложить на бесплатный обменник (transfer.sh)
+      - name: Архивировать по дням и выложить на GitHub Releases (бесплатный обменник)
         if: always()
         run: |
           mkdir -p archives
           # День 1
           if ls videos_out/1_день_*.mp4 1>/dev/null 2>&1; then
             zip -r archives/day1.zip videos_out/1_день_*.mp4
-            echo "=== Ссылка на ДЕНЬ 1 ==="
-            curl --upload-file archives/day1.zip https://transfer.sh/day1.zip
-            echo
+            echo "День 1 архив создан: $(du -h archives/day1.zip | cut -f1)"
           else
             echo "Нет видео дня 1"
           fi
           # День 2
           if ls videos_out/2_день_*.mp4 1>/dev/null 2>&1; then
             zip -r archives/day2.zip videos_out/2_день_*.mp4
-            echo "=== Ссылка на ДЕНЬ 2 ==="
-            curl --upload-file archives/day2.zip https://transfer.sh/day2.zip
-            echo
+            echo "День 2 архив создан: $(du -h archives/day2.zip | cut -f1)"
           else
             echo "Нет видео дня 2"
           fi
+
+          # Создаём или обновляем Release
+          if ! gh release view videos --json tagName >/dev/null 2>&1; then
+            gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2)"
+          fi
+
+          # Удаляем старые ассеты с теми же именами, чтобы не дублировать
+          for f in archives/day1.zip archives/day2.zip; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            gh release delete-asset videos "$name" --yes 2>/dev/null || true
+          done
+
+          # Загружаем новые ассеты
+          for f in archives/day1.zip archives/day2.zip; do
+            [ -f "$f" ] || continue
+            echo "Загрузка $f..."
+            gh release upload videos "$f"
+          done
+
+          echo ""
+          echo "=== ССЫЛКИ НА СКАЧИВАНИЕ ==="
+          echo "День 1: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day1.zip"
+          echo "День 2: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day2.zip"
+          echo "Релиз: https://github.com/crosspostly/yandexdisk_down/releases/tag/videos"
 
       - name: Upload downloaded videos as artifacts
         if: always()
