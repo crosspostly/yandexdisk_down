@@ -1,0 +1,15 @@
+# Видео и промежуточные сегменты — не в Git
+videos_out/
+segments_tmp/
+*.mp4
+*.ts
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# OS
+.DS_Store
+Thumbs.db

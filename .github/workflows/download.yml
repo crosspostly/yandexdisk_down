@@ -1,0 +1,42 @@
+name: Download Yandex Disk videos
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 2 * * *'
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies (ffmpeg + Playwright browser deps)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
+
+      - name: Run Yandex Disk HLS downloader
+        env:
+          FFMPEG_PATH: /usr/bin/ffmpeg
+          UPLOAD_TO_CLOUD: ${{ secrets.UPLOAD_TO_CLOUD != '' && '1' || '0' }}
+          YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
+        run: python download_yandex_hls.py
+
+      - name: Upload downloaded videos as artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: videos
+          path: videos_out/*.mp4
+          retention-days: 7
