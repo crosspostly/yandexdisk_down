@@ -404,9 +404,9 @@ async def process_item(context, item, idx, total):
 
 
 async def main():
-    only = sys.argv[1] if len(sys.argv) > 1 else None  # формат: папка/имя, например "2 день/08.mp4"
+    start = int(sys.argv[1]) if len(sys.argv) > 1 else 0  # с какого индекса начинать (0 = первое видео)
     count = int(sys.argv[2]) if len(sys.argv) > 2 else None  # максимум видео для скачивания
-    start = int(sys.argv[3]) if len(sys.argv) > 3 else 0  # с какого индекса начинать (в списке всех видео)
+    only = sys.argv[3] if len(sys.argv) > 3 else None  # формат: папка/имя, например "2 день/08.mp4"
 
     items = list_all_videos()
     if only:

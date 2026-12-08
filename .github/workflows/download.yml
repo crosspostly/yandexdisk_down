@@ -19,6 +19,8 @@ on:
 jobs:
   download:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -56,15 +58,15 @@ jobs:
           YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
         run: |
           ARGS=""
-          [ -n "${{ github.event.inputs.video }}" ] && ARGS="$ARGS '${{ github.event.inputs.video }}'"
-          [ -n "${{ github.event.inputs.count }}" ] && ARGS="$ARGS '${{ github.event.inputs.count }}'"
           [ -n "${{ github.event.inputs.start }}" ] && ARGS="$ARGS '${{ github.event.inputs.start }}'"
+          [ -n "${{ github.event.inputs.count }}" ] && ARGS="$ARGS '${{ github.event.inputs.count }}'"
+          [ -n "${{ github.event.inputs.video }}" ] && ARGS="$ARGS '${{ github.event.inputs.video }}'"
           python download_yandex_hls.py $ARGS
 
       - name: Архивировать по дням и выложить на GitHub Releases (бесплатный обменник)
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
         run: |
           mkdir -p archives
           # День 1
