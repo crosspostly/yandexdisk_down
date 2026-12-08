@@ -58,8 +58,8 @@ jobs:
           YANDEX_DISK_TOKEN: ${{ secrets.YANDEX_DISK_TOKEN }}
         run: |
           ARGS=""
-          [ -n "${{ github.event.inputs.start }}" ] && ARGS="$ARGS '${{ github.event.inputs.start }}'"
-          [ -n "${{ github.event.inputs.count }}" ] && ARGS="$ARGS '${{ github.event.inputs.count }}'"
+          [ -n "${{ github.event.inputs.start }}" ] && ARGS="$ARGS ${{ github.event.inputs.start }}"
+          [ -n "${{ github.event.inputs.count }}" ] && ARGS="$ARGS ${{ github.event.inputs.count }}"
           [ -n "${{ github.event.inputs.video }}" ] && ARGS="$ARGS '${{ github.event.inputs.video }}'"
           python download_yandex_hls.py $ARGS
 
