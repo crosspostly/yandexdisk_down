@@ -1,0 +1,70 @@
+name: Transfer artifact #13 to Releases
+
+on:
+  workflow_dispatch:
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Скачать артефакт #13 на сервер Actions
+        run: |
+          mkdir -p artifact_from_13
+          gh run download 48076466293 --dir artifact_from_13 --repo crosspostly/yandexdisk_down
+          echo "=== Содержимое скачанного артефакта ==="
+          find artifact_from_13 -type f -exec ls -lh {} \;
+
+      - name: Распаковать и разделить по дням
+        run: |
+          mkdir -p extracted archives
+          # Находим zip архив
+          ZIP=$(find artifact_from_13 -name "*.zip" | head -1)
+          echo "Архив: $ZIP"
+          unzip -o "$ZIP" -d extracted/
+          echo "=== Распакованные файлы ==="
+          find extracted -name "*.mp4" | sort | while read f; do
+            echo "$(du -h "$f" | cut -f1)  $f"
+          done
+          # Разделяем по дням
+          mkdir -p day1_files day2_files
+          find extracted -name "*1_день*.mp4" -exec cp {} day1_files/ \;
+          find extracted -name "*2_день*.mp4" -exec cp {} day2_files/ \;
+          echo "День 1: $(ls day1_files/*.mp4 2>/dev/null | wc -l) файлов"
+          echo "День 2: $(ls day2_files/*.mp4 2>/dev/null | wc -l) файлов"
+
+      - name: Создать архивы по дням
+        run: |
+          if ls day1_files/*.mp4 1>/dev/null 2>&1; then
+            cd day1_files && zip -r ../archives/day1.zip *.mp4 && cd ..
+            echo "day1.zip размер: $(du -h archives/day1.zip | cut -f1)"
+          fi
+          if ls day2_files/*.mp4 1>/dev/null 2>&1; then
+            cd day2_files && zip -r ../archives/day2.zip *.mp4 && cd ..
+            echo "day2.zip размер: $(du -h archives/day2.zip | cut -f1)"
+          fi
+
+      - name: Залить на GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if ! gh release view videos --json tagName >/dev/null 2>&1; then
+            gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2)"
+          fi
+          for f in archives/day1.zip archives/day2.zip; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            gh release delete-asset videos "$name" --yes 2>/dev/null || true
+            gh release upload videos "$f"
+          done
+
+      - name: Итоговые ссылки
+        run: |
+          echo ""
+          echo "=== ГОТОВЫЕ ССЫЛКИ ==="
+          echo "День 1: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day1.zip"
+          echo "День 2: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day2.zip"
+          echo "Релиз: https://github.com/crosspostly/yandexdisk_down/releases/tag/videos"
