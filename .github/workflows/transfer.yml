@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Скачать артефакт #13 на сервер Actions
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           mkdir -p artifact_from_13
           gh run download 48076466293 --dir artifact_from_13 --repo crosspostly/yandexdisk_down
