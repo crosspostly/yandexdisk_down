@@ -4,11 +4,17 @@ segments_tmp/
 *.mp4
 *.ts
 
+# Сборка PyInstaller
+build/
+dist/
+*.spec
+
 # Python
 .venv/
 __pycache__/
 *.pyc
 .env
+__pycache__
 
 # OS
 .DS_Store
