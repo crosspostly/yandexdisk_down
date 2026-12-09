@@ -102,19 +102,26 @@ jobs:
       - name: Залить части на GitHub Releases
         if: always()
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           if ! gh release view videos --json tagName >/dev/null 2>&1; then
             gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2) - разбито на части по 1.5 ГБ"
           fi
 
-          # Удаляем ВСЕ существующие ассеты из Release
-          ASSET_IDS=$(gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(str(a['id']) for a in d.get('assets',[])))" 2>/dev/null || echo "")
-          if [ -n "$ASSET_IDS" ]; then
-            echo "$ASSET_IDS" | while read asset_id; do
-              [ -n "$asset_id" ] && gh release delete-asset videos "$asset_id" --yes 2>/dev/null || true
-            done
-          fi
+          # Удаляем ВСЕ существующие ассеты из Release (более надежно)
+          echo "Удаляем старые ассеты..."
+          gh release view videos --json assets | python3 -c "
+import sys, json, subprocess
+try:
+    d = json.load(sys.stdin)
+    for a in d.get('assets', []):
+        asset_id = a['id']
+        name = a['name']
+        print(f'Удаляю {name} (id={asset_id})...')
+        subprocess.run(['gh', 'release', 'delete-asset', 'videos', str(asset_id), '--yes'], check=False)
+except Exception as e:
+    print(f'Ошибка при удалении: {e}')
+" 2>/dev/null || echo "Нет ассетов для удаления или ошибка"
 
           # Заливаем все части
           for f in parts/*; do
