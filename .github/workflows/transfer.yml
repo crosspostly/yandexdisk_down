@@ -38,8 +38,9 @@ jobs:
           echo "День 1: $(ls day1_files/*.mp4 2>/dev/null | wc -l) файлов"
           echo "День 2: $(ls day2_files/*.mp4 2>/dev/null | wc -l) файлов"
 
-      - name: Создать архивы по дням
+      - name: Создать архивы по дням (разбивка на части по 1.5 ГБ)
         run: |
+          # GitHub Releases лимит: 2 ГБ на файл. Режем на части по 1500 МБ.
           if ls day1_files/*.mp4 1>/dev/null 2>&1; then
             cd day1_files && zip -r ../archives/day1.zip *.mp4 && cd ..
             echo "day1.zip размер: $(du -h archives/day1.zip | cut -f1)"
@@ -48,14 +49,31 @@ jobs:
             cd day2_files && zip -r ../archives/day2.zip *.mp4 && cd ..
             echo "day2.zip размер: $(du -h archives/day2.zip | cut -f1)"
           fi
+          # Разбиваем большие архивы на части
+          mkdir -p archives/parts
+          for z in archives/day1.zip archives/day2.zip; do
+            [ -f "$z" ] || continue
+            size=$(stat -c%s "$z")
+            echo "$z: $size байт"
+            if [ "$size" -gt 2147483648 ]; then
+              echo "  Разбиваю на части по 1500 МБ..."
+              split -b 1500M -d -a 3 "$z" "archives/parts/$(basename $z).part"
+              rm "$z"
+            else
+              cp "$z" "archives/parts/$(basename $z)"
+              rm "$z"
+            fi
+          done
+          echo "=== Части для заливки ==="
+          ls -lh archives/parts/
 
-      - name: Залить на GitHub Releases
+      - name: Залить части на GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           # Создаём Release если нет
           if ! gh release view videos --json tagName >/dev/null 2>&1; then
-            gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2)"
+            gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2) - разбито на части по 1.5 ГБ"
           fi
           # Удаляем ВСЕ существующие ассеты из Release
           ASSET_IDS=$(gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(str(a['id']) for a in d.get('assets',[])))" 2>/dev/null || echo "")
@@ -64,18 +82,24 @@ jobs:
               [ -n "$asset_id" ] && gh release delete-asset videos "$asset_id" --yes 2>/dev/null || true
             done
           fi
-          # Заливаем новые архивы
-          for f in archives/day1.zip archives/day2.zip; do
+          # Заливаем все части
+          for f in archives/parts/*; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
-            echo "Заливаю $name..."
+            echo "Заливаю $name ($(du -h "$f" | cut -f1))..."
             gh release upload videos "$f"
           done
+          echo ""
+          echo "=== ЗАЛИТЫЕ ФАЙЛЫ ==="
+          gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f\"{a['name']}  {a['size']//1024//1024} MB\") for a in d.get('assets',[])]"
 
       - name: Итоговые ссылки
         run: |
           echo ""
-          echo "=== ГОТОВЫЕ ССЫЛКИ ==="
-          echo "День 1: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day1.zip"
-          echo "День 2: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day2.zip"
+          echo "=== ССЫЛКИ НА СКАЧИВАНИЕ ==="
           echo "Релиз: https://github.com/crosspostly/yandexdisk_down/releases/tag/videos"
+          echo ""
+          echo "Файлы разбиты на части по 1.5 ГБ (лимит GitHub Release — 2 ГБ)."
+          echo "Скачайте все части и склейте:"
+          echo "  Windows: copy /b day1.zip.part000 day1.zip.part001 ... day1.zip"
+          echo "  Linux:   cat day1.zip.part* > day1.zip"
