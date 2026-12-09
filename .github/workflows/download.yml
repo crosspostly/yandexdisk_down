@@ -82,19 +82,13 @@ jobs:
             echo "Нет видео дня 2"
           fi
 
-          # Разбивка на части по 1.5 ГБ (лимит GitHub Release — 2 ГБ)
+          # Разбивка ВСЕХ архивов на части по 1.5 ГБ (всегда, чтобы имена были уникальными)
           mkdir -p parts
           for z in archives/day1.zip archives/day2.zip; do
             [ -f "$z" ] || continue
             name=$(basename "$z")
-            size=$(stat -c%s "$z")
             echo "=== $name ($(du -h "$z" | cut -f1)) ==="
-            if [ "$size" -gt 2147483648 ]; then
-              echo "  Разбиваю на части по 1500 МБ..."
-              split -b 1500M -d -a 3 "$z" "parts/${name}.part"
-            else
-              cp "$z" "parts/${name}"
-            fi
+            split -b 1500M -d -a 3 "$z" "parts/${name}.part"
           done
           echo "=== Части для заливки ==="
           ls -lh parts/
