@@ -18,60 +18,26 @@ jobs:
           mkdir -p artifact_from_13
           gh run download 48076466293 --dir artifact_from_13 --repo crosspostly/yandexdisk_down
           echo "=== Содержимое скачанного артефакта ==="
-          find artifact_from_13 -type f -exec ls -lh {} \;
+          find artifact_from_13 -type f -name "*.zip" -exec ls -lh {} \;
 
-      - name: Распаковать и разделить по дням
+      - name: Разбить оба архива на части по 1.5 ГБ
         run: |
-          mkdir -p extracted archives
-          # Находим zip архив
-          ZIP=$(find artifact_from_13 -name "*.zip" | head -1)
-          echo "Архив: $ZIP"
-          unzip -o "$ZIP" -d extracted/
-          echo "=== Распакованные файлы ==="
-          find extracted -name "*.mp4" | sort | while read f; do
-            echo "$(du -h "$f" | cut -f1)  $f"
-          done
-          # Разделяем по дням
-          mkdir -p day1_files day2_files
-          find extracted -name "*1_день*.mp4" -exec cp {} day1_files/ \;
-          find extracted -name "*2_день*.mp4" -exec cp {} day2_files/ \;
-          echo "День 1: $(ls day1_files/*.mp4 2>/dev/null | wc -l) файлов"
-          echo "День 2: $(ls day2_files/*.mp4 2>/dev/null | wc -l) файлов"
-
-      - name: Создать архивы по дням (разбивка на части по 1.5 ГБ)
-        run: |
+          mkdir -p parts
           # GitHub Releases лимит: 2 ГБ на файл. Режем на части по 1500 МБ.
-          if ls day1_files/*.mp4 1>/dev/null 2>&1; then
-            cd day1_files && zip -r ../archives/day1.zip *.mp4 && cd ..
-            echo "day1.zip размер: $(du -h archives/day1.zip | cut -f1)"
-          fi
-          if ls day2_files/*.mp4 1>/dev/null 2>&1; then
-            cd day2_files && zip -r ../archives/day2.zip *.mp4 && cd ..
-            echo "day2.zip размер: $(du -h archives/day2.zip | cut -f1)"
-          fi
-          # Разбиваем большие архивы на части
-          mkdir -p archives/parts
-          for z in archives/day1.zip archives/day2.zip; do
-            [ -f "$z" ] || continue
-            size=$(stat -c%s "$z")
-            echo "$z: $size байт"
-            if [ "$size" -gt 2147483648 ]; then
-              echo "  Разбиваю на части по 1500 МБ..."
-              split -b 1500M -d -a 3 "$z" "archives/parts/$(basename $z).part"
-              rm "$z"
-            else
-              cp "$z" "archives/parts/$(basename $z)"
-              rm "$z"
-            fi
+          for z in artifact_from_13/archives/day1.zip artifact_from_13/archives/day2.zip; do
+            [ -f "$z" ] || { echo "НЕТ: $z"; continue; }
+            name=$(basename "$z")
+            echo "=== $name ($(du -h "$z" | cut -f1)) ==="
+            split -b 1500M -d -a 3 "$z" "parts/${name}.part"
           done
+          echo ""
           echo "=== Части для заливки ==="
-          ls -lh archives/parts/
+          ls -lh parts/
 
       - name: Залить части на GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          # Создаём Release если нет
           if ! gh release view videos --json tagName >/dev/null 2>&1; then
             gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2) - разбито на части по 1.5 ГБ"
           fi
@@ -83,7 +49,7 @@ jobs:
             done
           fi
           # Заливаем все части
-          for f in archives/parts/*; do
+          for f in parts/*; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
             echo "Заливаю $name ($(du -h "$f" | cut -f1))..."
@@ -91,15 +57,4 @@ jobs:
           done
           echo ""
           echo "=== ЗАЛИТЫЕ ФАЙЛЫ ==="
-          gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f\"{a['name']}  {a['size']//1024//1024} MB\") for a in d.get('assets',[])]"
-
-      - name: Итоговые ссылки
-        run: |
-          echo ""
-          echo "=== ССЫЛКИ НА СКАЧИВАНИЕ ==="
-          echo "Релиз: https://github.com/crosspostly/yandexdisk_down/releases/tag/videos"
-          echo ""
-          echo "Файлы разбиты на части по 1.5 ГБ (лимит GitHub Release — 2 ГБ)."
-          echo "Скачайте все части и склейте:"
-          echo "  Windows: copy /b day1.zip.part000 day1.zip.part001 ... day1.zip"
-          echo "  Linux:   cat day1.zip.part* > day1.zip"
+          gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f\"{a['name']}  {a['size']//1024//1024} MB  {a['url']}\") for a in d.get('assets',[])]"
