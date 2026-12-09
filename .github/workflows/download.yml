@@ -1,6 +1,6 @@
 name: Download Yandex Disk videos
 
-on:
+"on":
   workflow_dispatch:
     inputs:
       video:
@@ -108,20 +108,12 @@ jobs:
             gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2) - разбито на части по 1.5 ГБ"
           fi
 
-          # Удаляем ВСЕ существующие ассеты из Release (более надежно)
+          # Удаляем ВСЕ существующие ассеты из Release
           echo "Удаляем старые ассеты..."
-          gh release view videos --json assets | python3 -c "
-import sys, json, subprocess
-try:
-    d = json.load(sys.stdin)
-    for a in d.get('assets', []):
-        asset_id = a['id']
-        name = a['name']
-        print(f'Удаляю {name} (id={asset_id})...')
-        subprocess.run(['gh', 'release', 'delete-asset', 'videos', str(asset_id), '--yes'], check=False)
-except Exception as e:
-    print(f'Ошибка при удалении: {e}')
-" 2>/dev/null || echo "Нет ассетов для удаления или ошибка"
+          gh api repos/crosspostly/yandexdisk_down/releases/tags/videos --jq '.assets[].id' | while read asset_id; do
+            echo "Удаляю asset_id=$asset_id..."
+            gh release delete-asset videos "$asset_id" --yes 2>/dev/null || true
+          done
 
           # Заливаем все части
           for f in parts/*; do
@@ -147,5 +139,5 @@ except Exception as e:
         uses: actions/upload-artifact@v4
         with:
           name: archives
-          path: archives/*.zip
+          path: parts/*
           retention-days: 7
