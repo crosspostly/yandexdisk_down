@@ -63,10 +63,8 @@ jobs:
           [ -n "${{ github.event.inputs.video }}" ] && ARGS="$ARGS '${{ github.event.inputs.video }}'"
           python download_yandex_hls.py $ARGS
 
-      - name: Архивировать по дням и выложить на GitHub Releases (бесплатный обменник)
+      - name: Архивировать по дням и разбить на части по 1.5 ГБ
         if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
         run: |
           mkdir -p archives
           # День 1
@@ -84,30 +82,50 @@ jobs:
             echo "Нет видео дня 2"
           fi
 
-          # Создаём или обновляем Release
+          # Разбивка на части по 1.5 ГБ (лимит GitHub Release — 2 ГБ)
+          mkdir -p parts
+          for z in archives/day1.zip archives/day2.zip; do
+            [ -f "$z" ] || continue
+            name=$(basename "$z")
+            size=$(stat -c%s "$z")
+            echo "=== $name ($(du -h "$z" | cut -f1)) ==="
+            if [ "$size" -gt 2147483648 ]; then
+              echo "  Разбиваю на части по 1500 МБ..."
+              split -b 1500M -d -a 3 "$z" "parts/${name}.part"
+            else
+              cp "$z" "parts/${name}"
+            fi
+          done
+          echo "=== Части для заливки ==="
+          ls -lh parts/
+
+      - name: Залить части на GitHub Releases
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
           if ! gh release view videos --json tagName >/dev/null 2>&1; then
-            gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2)"
+            gh release create videos --generate-notes --title "Видео съёмки отеля (день 1 и день 2) - разбито на части по 1.5 ГБ"
           fi
 
-          # Удаляем старые ассеты с теми же именами, чтобы не дублировать
-          for f in archives/day1.zip archives/day2.zip; do
+          # Удаляем ВСЕ существующие ассеты из Release
+          ASSET_IDS=$(gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); print('\n'.join(str(a['id']) for a in d.get('assets',[])))" 2>/dev/null || echo "")
+          if [ -n "$ASSET_IDS" ]; then
+            echo "$ASSET_IDS" | while read asset_id; do
+              [ -n "$asset_id" ] && gh release delete-asset videos "$asset_id" --yes 2>/dev/null || true
+            done
+          fi
+
+          # Заливаем все части
+          for f in parts/*; do
             [ -f "$f" ] || continue
             name=$(basename "$f")
-            gh release delete-asset videos "$name" --yes 2>/dev/null || true
-          done
-
-          # Загружаем новые ассеты
-          for f in archives/day1.zip archives/day2.zip; do
-            [ -f "$f" ] || continue
-            echo "Загрузка $f..."
+            echo "Заливаю $name ($(du -h "$f" | cut -f1))..."
             gh release upload videos "$f"
           done
-
           echo ""
-          echo "=== ССЫЛКИ НА СКАЧИВАНИЕ ==="
-          echo "День 1: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day1.zip"
-          echo "День 2: https://github.com/crosspostly/yandexdisk_down/releases/download/videos/day2.zip"
-          echo "Релиз: https://github.com/crosspostly/yandexdisk_down/releases/tag/videos"
+          echo "=== ЗАЛИТЫЕ ФАЙЛЫ ==="
+          gh release view videos --json assets | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f\"{a['name']}  {a['size']//1024//1024} MB  {a['url']}\") for a in d.get('assets',[])]"
 
       - name: Upload downloaded videos as artifacts
         if: always()
